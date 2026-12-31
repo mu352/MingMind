@@ -311,19 +311,17 @@ $$
 [`MingMindModel`](./model/model_mingmind.py) 将输入 ID 映射为 $B\times T\times d$ 的隐状态，其中 $B$ 是批大小，$d$ 是隐藏维度。每层先计算注意力，再计算前馈网络。记第 $\ell$ 层完整变换为 $F_\ell$，它包含两条残差连接。
 
 $$
-\begin{aligned}
-u &= h+\operatorname{Attention}_\ell(\operatorname{RMSNorm}_1(h)),\\
-F_\ell(h)&=u+\operatorname{FFN}_\ell(\operatorname{RMSNorm}_2(u)).
-\end{aligned}
+u = h + \operatorname{Attention}_\ell(\operatorname{RMSNorm}_1(h))
 $$
 
+$$
+F_\ell(h) = u + \operatorname{FFN}_\ell(\operatorname{RMSNorm}_2(u))
+$$
 每个子层在输入端进行 RMSNorm。对末维为 $d$ 的向量 $v$，归一化使用其均方根缩放各分量，再乘以可学习的向量 $g$。
-
 $$
 \operatorname{RMSNorm}(v)=g\odot v\left(\frac{1}{d}\sum_{j=1}^d v_j^2+\varepsilon\right)^{-1/2},
 \qquad \varepsilon=10^{-6}
 $$
-
 [实现](./model/mingmind_modules.py)在 FP32 下计算均方值与缩放，随后转回输入精度。全部层执行结束后，模型再做一次 RMSNorm，通过语言模型头投影到词表。设嵌入矩阵为 $E\in\mathbb{R}^{V\times d}$，输出为 $hE^\top$。对于 $V=7450,d=768$，共享权重可省去一份 5,721,600 参数的矩阵。
 
 ## 4.3　分组查询注意力与旋转位置编码
@@ -340,22 +338,18 @@ $$
 | 注意力输出 | `[B, T, 768]` | 拼接 12 个头，再经过输出投影 |
 
 对单个查询头，设对应的共享键值为 $K,V$，因果掩码与填充掩码合并为 $M$。允许读取的位置取 0，被屏蔽的位置取负无穷。
-
 $$
 \operatorname{Attention}(Q,K,V)=
 \operatorname{softmax}\left(\frac{QK^\top}{\sqrt{64}}+M\right)V
 $$
-
 训练时没有历史缓存，序列从位置 0 开始。增量解码时若已缓存 $P$ 个 token，当前第 $i$ 个查询可访问的最大键位置为 $P+i$，这里的下标从 0 开始。代码显式计算这个偏移，避免将一个新查询错误地对齐到历史开头。`flash_attn=True` 时优先调用 PyTorch SDPA，具体内核由运行环境选择。
 
 ### 旋转位置编码（RoPE）
 
 每个头的 Q 和 K 先沿 64 维做 RMSNorm，再将向量的前后两半按维度配对旋转。设旋转矩阵为 $R_m$，位置为 $m,n$ 的查询和键经过旋转后的内积满足
-
 $$
 (R_m q)^\top(R_n k)=q^\top R_{n-m}k.
 $$
-
 这样，相对位置差可以直接影响注意力分数。默认频率基数为 $10^6$，三个配置均未启用额外的位置缩放。V 保持原始投影值。KV Cache 保存旋转后的 K 和未旋转的 V，按 4 个 KV 头存储，只在注意力计算时扩展到查询头数。
 
 ## 4.4　Dense、SwiGLU 与混合专家
@@ -363,35 +357,29 @@ $$
 ### 稠密前馈层
 
 [`FeedForward`](./model/mingmind_modules.py) 使用三组无偏置投影。两条输入分支将隐藏向量映射到中间维度，一条经过 SiLU 后作为门控信号，另一条保留线性投影。两者逐元素相乘后映射回模型宽度。
-
 $$
 \operatorname{FFN}(h)=W_{\rm down}\left[
 \operatorname{SiLU}(W_{\rm gate}h)\odot (W_{\rm up}h)\right]
 $$
-
 在 81M Dense 模型中，每层为所有位置使用同一套前馈参数。251M MoE 中每个专家都使用这个结构，中间维度同为 2,048。
 
 ### Top-2 路由与加权合并
 
 设第 $t$ 个位置输入为 $h_t$。路由器以 FP32 计算四个专家的概率 $p_t$，选择概率最大的两个专家组成集合 $S_t$，再对入选概率做一次归一化。
-
 $$
 p_t=\operatorname{softmax}(W_rh_t),\qquad
 w_{t,i}=\frac{p_{t,i}}{\sum_{j\in S_t} p_{t,j}},\qquad
 y_t=\sum_{i\in S_t}w_{t,i}E_i(h_t)
 $$
-
 例如，路由概率为 $(0.48,0.32,0.15,0.05)$ 时，前两个专家分别以 0.60、0.40 参与输出。代码先收集分给各专家的位置，再把计算结果按原位置加回。一个微批内不同 token 可能合计触发全部专家。
 
 ### 负载均衡与参数量
 
 若大量位置持续集中到少数专家上，其他专家得到的训练信号就会减少。设 $f_i$ 是分配给专家 $i$ 的槽位数占全部 Top-2 槽位的比例，$\bar p_i$ 是筛选前该专家在所有位置上的平均概率。每层使用以下辅助项。
-
 $$
 \mathcal L_{\rm aux}^{(\ell)}=\lambda E\sum_{i=1}^{E} f_i\bar p_i,
 \qquad E=4,\quad\lambda=0.0005
 $$
-
 主干将各层辅助项求和。当前实现按本次前向展平后的全部位置统计路由，包含填充位置。语言模型标签中的 `-100` 只控制监督损失。因此，在比较不同长度分布下的路由统计时，也要关注填充比例。
 
 以 251M 为例，单个专家有 $3\times768\times2048=4{,}718{,}592$ 个参数。嵌入、注意力、归一化与路由器合计 24,653,568 个公共参数。加上 12 层各 4 个专家得到 251,145,984 个总参数，仅计入每层选中的两个专家则为 137,899,776。DDP 的每张卡仍然存放完整模型。
@@ -405,12 +393,10 @@ $$
 标准前向中，第 $\ell$ 层将输出直接交给第 $\ell+1$ 层。MingMind 的 [`LoopConfig.run`](./model/loop_mingmind.py) 允许把指定层的输出重新送入本层。一次迭代包含注意力、前馈网络以及两次残差相加。循环次数由调用者指定，不依赖模型生成的文字或结束标记。
 
 设 $S$ 为选中的层集合，$K$ 为每个选中层的总执行次数。进入该层时的状态为 $h^{(0)}$，一次更新为
-
 $$
 h^{(j+1)}=h^{(j)}+\alpha\left[F_\ell(h^{(j)})-h^{(j)}\right],
 \qquad j=0,\ldots,K-1.
 $$
-
 代码用 `torch.lerp` 在原状态与完整块输出之间做线性插值。默认 $\alpha=1/K$。以 $K=2$ 为例，第一次只加入一半残差，第二次在更新后的状态上重新计算注意力和前馈增量。由于 $F_\ell$ 是非线性变换，两次半步通常与一次完整计算得到不同的结果。
 
 ![以第六、七层各计算两次为例，展示前向执行顺序、共享参数和独立缓存](./assets/readme/loop-architecture.svg)
@@ -418,11 +404,9 @@ $$
 *图 2　12 层模型的一次前向。第 6 层连续执行两次，完成后第 7 层再连续执行两次。相同层的两次执行共享权重，分别读取自己的历史 KV。*
 
 层号从 1 开始计数，$K$ 包含第一次执行。给定原始层数 $L$，实际执行的 Transformer 块次数为
-
 $$
 D=L+|S|(K-1).
 $$
-
 当 $L=12$、$S=\{6,7\}$、$K=2$ 时，实际顺序为 `1 … 5 → 6 → 6 → 7 → 7 → 8 … 12`，总计 14 次块计算。最后的 RMSNorm 和词表投影仍各执行一次。`--loop-steps 1` 直接使用原有计算路径。
 
 ### 4.5.2　固定路由与动态路由
@@ -443,11 +427,9 @@ $$
 因此，预填充和逐 token 解码采用同一执行顺序。每次迭代使用独立缓存，所有迭代共享 token 的位置编号。增加循环会增加缓存组数，每组的序列长度仍等于实际上下文长度。切换层号、次数、步长或路由模式时，需要重新处理提示词。
 
 设每个缓存元素占 $b$ 字节，批大小为 $B$，已缓存 $T$ 个 token，KV 头数为 $H_{\rm kv}$，头维度为 $d_h$。只计 K、V 两个张量的理论存储量为
-
 $$
 M_{\rm KV}=2BDTH_{\rm kv}d_h b.
 $$
-
 对于 251M 模型、单条 1,024 token 序列、每元素 2 字节的缓存，原模型为 12 MiB，第 6、7 层各执行两次为 14 MiB，全部层执行两次为 24 MiB。这里不含权重、临时张量和运行时开销。
 
 ### 4.5.4　调用方式与实现边界
@@ -475,10 +457,10 @@ python inference.py --prompt "甲比乙高，乙比丙高。丙比甲高吗？" 
 
 | 标记 | ID | 用途 |
 | --- | ---: | --- |
-| `<\|endoftext\|>` | 0 | 文档结束标记 |
-| `<\|im_start\|>` | 1 | BOS，消息开始 |
-| `<\|im_end\|>` | 2 | EOS，消息结束 |
-| `<\|pad\|>` | 3 | 补齐序列，训练时忽略 |
+| `<&#124;endoftext&#124;>` | 0 | 文档结束标记 |
+| `<&#124;im_start&#124;>` | 1 | BOS，消息开始 |
+| `<&#124;im_end&#124;>` | 2 | EOS，消息结束 |
+| `<&#124;pad&#124;>` | 3 | 补齐序列，训练时忽略 |
 
 ```bash
 python trainer/train_tokenizer.py --data-path Dataset/datasets/mingmind/pre_mingmind_datasets.jsonl --output-dir model/tokenizer_experiment --sample-mb 256 --vocab-size 7450
@@ -489,12 +471,10 @@ python trainer/train_tokenizer.py --data-path Dataset/datasets/mingmind/pre_ming
 ## 5.2　预训练目标与批次构造
 
 [`train_pretrain.py`](./trainer/train_pretrain.py) 从随机初始化出发，使用因果语言建模目标。设 $\mathcal I$ 为移位后有效的监督位置集合，模型最小化
-
 $$
 \mathcal L_{\rm LM}=-\frac{1}{|\mathcal I|}
 \sum_{(b,t)\in\mathcal I}\log p_\theta(x_{b,t+1}\mid x_{b,\le t}).
 $$
-
 数据集返回等长的输入和标签，填充位置的标签为 `-100`。模型内部用 `logits[:, :-1]` 对齐 `labels[:, 1:]`。例如，输入 `[BOS, 月, 光, EOS, PAD]` 时，前三个有效预测目标依次为“月”“光”和 EOS。这里按字符示意，真实边界由分词器决定。若在数据集中再次移位，目标就会错开一位。
 
 Dense 模型直接优化该损失。MoE 训练将第 4.4 节的各层辅助项加入总损失，验证时仅汇总有效目标的语言模型交叉熵，困惑度由其指数得到。日志里的训练损失与验证困惑度需按各自的定义解释。
@@ -564,18 +544,14 @@ torchrun --standalone --nproc_per_node=4 trainer/train_full_sft.py \
 ## 5.4　LoRA 低秩适配
 
 [LoRA 实现](./model/model_mingmind_lora.py)冻结原模型的线性投影 $W$，并行增加两个低秩矩阵。对于输入 $x$，实际前向计算为
-
 $$
 y=Wx+B(Ax),\qquad A\in\mathbb R^{r\times d_{\rm in}},\quad
 B\in\mathbb R^{d_{\rm out}\times r}.
 $$
-
 $A$ 从标准差 0.02 的正态分布初始化，$B$ 从零开始，所以挂载适配器时输出保持不变。当前实现直接叠加 $BA$，没有额外的秩缩放项。默认只适配 `q_proj` 和 `v_proj`。在 12 层 768 维的 GQA 模型上，V 投影的输出宽度为 256。取 $r=16$ 时，新增可训练参数为
-
 $$
 12\times16\times[(768+768)+(768+256)]=491{,}520.
 $$
-
 [训练脚本](./trainer/train_lora.py)复用 SFT 数据和监督掩码。下面以通用对话权重为基础，执行两次更新以检查挂载、训练与合并。
 
 ```bash
@@ -594,14 +570,12 @@ python trainer/train_lora.py \
 蒸馏利用教师在词表上的完整预测分布。两个候选词即使都没有出现在标注中，教师也可能给它们分配截然不同的概率。学生在拟合真实答案的同时，可以学习这些相对偏好。
 
 [`train_distillation.py`](./trainer/train_distillation.py)要求学生模型参数量小于教师，双方使用相同的 `tokenizer.json`。输入按教师模板统一渲染。教师处于评估模式且不参与反向传播，只有学生参数加入优化器。设 $p_T,q_T$ 分别为教师与学生 logits 除以温度 $T$ 后的 softmax 分布，目标为
-
 $$
 \mathcal L_{\rm KD}=
 \alpha\mathcal L_{\rm CE}+
 (1-\alpha)T^2D_{\rm KL}(p_T\Vert q_T)+
 \mathcal L_{\rm aux}^{\rm student}.
 $$
-
 交叉熵与 KL 均只在有效的助手目标上计算。温度越高，分布越平缓，$T^2$ 用于补偿温度对梯度尺度的影响。KL 方向为教师到学生，使用完整词表和 FP32 对数概率。Dense 学生的辅助项为零。教师的路由损失不进入训练目标。
 
 ```bash
@@ -653,24 +627,18 @@ python trainer/train_distillation.py \
 ## 6.1　直接偏好优化（DPO）
 
 设 $x$ 是历史对话，$y$ 是最后一条助手回复，$\pi_\theta$ 是正在更新的策略，$\pi_{\rm ref}$ 是训练开始时冻结的参考模型。[DPO 脚本](./trainer/train_dpo.py)只在最后一条回答的有效位置求和，得到序列对数概率。
-
 $$
 s_\theta(x,y)=\sum_{t=1}^{|y|}\log\pi_\theta(y_t\mid x,y_{<t})
 $$
-
 这里对每条回答求和，不做长度平均。历史只作为条件输入。给定参考模型后，定义隐式奖励及偏好间隔
-
 $$
 r_\theta(x,y)=\beta[s_\theta(x,y)-s_{\rm ref}(x,y)],\qquad
 m=r_\theta(x,y^+)-r_\theta(x,y^-).
 $$
-
 项目默认 $\beta=0.1$。偏好损失鼓励 $m$ 增大，MoE 策略另加路由辅助项。
-
 $$
 \mathcal L_{\rm DPO}=-\mathbb E_{(x,y^+,y^-)}\log\sigma(m).
 $$
-
 相对于初始模型，策略既可以提高优选回答的概率，也可以降低另一条回答的概率。假设两个序列的对数概率相对参考分别变化 $+2$ 和 $-1$，则 $m=0.3$，该对的损失约为 0.554。策略与参考完全一致时，间隔为零，单对损失为 $\log 2\approx0.693$。代码用严格大于零统计偏好命中，所以此时平局也会记作未命中。
 
 [`DPODataset`](./utiles/mm_datasets.py) 将一个微批中的优选回答排在前半部，其他回答排在后半部，动态补齐到批内最长序列。参考模型在无梯度模式下计算两类候选的分数。策略模型计算同一批候选，并按全卡实际偏好对数累计梯度。`--batch-size 1` 表示每卡一对，前向实际有两条序列。
@@ -691,19 +659,15 @@ python inference.py --checkpoint checkpoints/run_dpo/dpo_model.pt --mode manual 
 ## 6.2　奖励模型与成对排序
 
 在线强化学习需要为新生成的回答打分。[`MingMindForRewardModel`](./model/model_reward_mingmind.py)从全参数 SFT 权重复制语言模型主干，用带偏置的标量头替换词表输出头。设 $h_{\rm last}$ 为候选序列最后一个有效 token 的隐状态，则评分为
-
 $$
 R_\phi(x,y)=w^\top h_{\rm last}+b.
 $$
-
 [奖励训练脚本](./trainer/train_reward_model.py)冻结整个主干并保持评估模式，只更新 $w,b$。当隐藏维度为 768 时，评分头有 769 个可训练参数。训练数据在回答末尾保留 EOS，评分位置通过注意力掩码确定，填充位置不参与取值。
 
 对于同一历史下的两个候选，训练使用 Bradley–Terry 成对排序目标
-
 $$
 \mathcal L_{\rm RM}=-\mathbb E\log\sigma\left(R_\phi(x,y^+)-R_\phi(x,y^-)\right).
 $$
-
 训练时使用原始分数。这个损失约束同一问题下的分数差，无法将某个分数直接解释为回答正确的概率。在线训练时，[评分封装](./trainer/trainer_utils.py)使用奖励模型自己的词表和长度预算重新编码候选，默认将返回值截到 $[-3,3]$，限制极端分数的影响。
 
 ```bash
@@ -724,12 +688,10 @@ PPO、GRPO 和 CISPO 共享 [`TorchRolloutEngine`](./trainer/rollout_engine.py)�
 4. **评分与更新。** 冻结的奖励模型为每个回答提供一个分数。策略在同一条采样轨迹上重新计算动作概率，用当前策略与旧策略的比率控制更新幅度。
 
 这里有两种比较。$\pi_{\rm old}$ 表示本批采样时的策略，训练只需保留它在已采样动作上的对数概率。$\pi_{\rm ref}$ 则在整个实验中保持初始权重，用于衡量策略相对训练起点的偏移。记动作 $a_t$ 为下一个 token，状态 $s_t$ 为其之前的全部上下文。
-
 $$
 \rho_t=\frac{\pi_\theta(a_t\mid s_t)}{\pi_{\rm old}(a_t\mid s_t)},\qquad
 d_t=\log\pi_{\rm ref}(a_t\mid s_t)-\log\pi_\theta(a_t\mid s_t).
 $$
-
 代码对 $d_t$ 的上界取 20，并使用 $k_t=\exp(d_t)-1-d_t$ 作为逐 token 的参考 KL 估计项。该项直接加入损失。PPO 与 GRPO 的概率比也在对数域施加上界 20，以控制指数运算的数值范围。默认提示上限为 384，最多生成 128 个 token，两者共同决定策略所需的上下文容量。
 
 ## 6.4　PPO 与价值估计
@@ -739,34 +701,28 @@ $$
 ### 终局奖励与广义优势估计
 
 设本次回答有 $T$ 个有效动作。最后一个动作获得奖励 $r_T=R_\phi(x,y)$，其余 $r_t=0$。EOS 和长度上限都结束本次轨迹，终止状态价值取零。旧价值预测在每个动作发生前读取。广义优势估计（GAE）由末尾向前递推。
-
 $$
 \delta_t=r_t+\gamma V_{\rm old}(s_{t+1})-V_{\rm old}(s_t),\qquad
 A_t=\delta_t+\gamma\lambda A_{t+1}.
 $$
-
 默认 $\gamma=1$、$\lambda=0.95$。先用未标准化的优势构造回归目标 $G_t=A_t+V_{\rm old}(s_t)$，再在全卡本批有效回答位置上标准化策略使用的优势。这样可以保留价值目标的原始分数尺度。
 
 ### 策略约束、价值裁剪与早停
 
 给定策略优势 $\hat A_t$，PPO 使用以下裁剪目标，默认 $\epsilon=0.2$。
-
 $$
 \ell_{\rm clip}(t)=-\min\left[
 \rho_t\hat A_t,\,
 \operatorname{clip}(\rho_t,1-\epsilon,1+\epsilon)\hat A_t
 \right].
 $$
-
 价值预测也限制相对于旧价值的变化。令 $\tilde V_t=V_{\rm old}+\operatorname{clip}(V_t-V_{\rm old},-0.2,0.2)$，价值损失取两个平方误差中较大的一项。
-
 $$
 \ell_V(t)=\frac12\max\left[(V_t-G_t)^2,(\tilde V_t-G_t)^2\right].
 $$
-
 项目按有效回答 token 平均 $\ell_{\rm clip}+0.5\ell_V+0.02k_t$，再计入 Actor 与 Critic 的 MoE 辅助损失。两者峰值学习率分别为 $3\times10^{-7}$ 和 $5\times10^{-7}$。同一批样本默认打乱后更新两轮。
 
-训练另行监控 $\tfrac12\operatorname{mean}[(\log\rho_t)^2]$，它比较当前策略和本批旧策略。当该近似量超过默认阈值 0.25 时，脚本丢弃当前累积组梯度并结束这批样本的后续更新。日志中的 `reference_kl` 衡量相对初始模型的偏移，`approx_kl` 用于判断单批更新是否过大。
+训练另行监控 $\frac12\operatorname{mean}[(\log\rho_t)^2]$，它比较当前策略和本批旧策略。当该近似量超过默认阈值 0.25 时，脚本丢弃当前累积组梯度并结束这批样本的后续更新。日志中的 `reference_kl` 衡量相对初始模型的偏移，`approx_kl` 用于判断单批更新是否过大。
 
 ```bash
 python trainer/train_ppo.py \
@@ -781,21 +737,17 @@ python trainer/train_ppo.py \
 ## 6.5　GRPO 与组内相对优势
 
 [组相对策略优化（GRPO）](./trainer/train_grpo.py)对同一提示独立采样 $G$ 个回答，默认 $G=4$。同组候选共享问题，可以用组内平均分作为基线，省去独立的 Critic。设组内奖励为 $R_1,\ldots,R_G$，程序按总体标准差计算
-
 $$
 A_i=\frac{R_i-\bar R}{\sqrt{\frac1G\sum_{j=1}^G(R_j-\bar R)^2}+10^{-4}}.
 $$
-
 例如四条回答得分为 $(0,1,1,2)$，优势约为 $(-1.414,0,0,1.414)$。同一回答的每个有效 token 使用同一个优势。组内全部同分时，策略项的优势为零，参考 KL 和路由辅助项仍可能产生梯度。因此，观察平均奖励时也要检查 `reward_spread` 和 `tied_group_fraction`。
 
 GRPO 复用第 6.4 节的裁剪策略项，默认参考 KL 系数为 0.1。设第 $i$ 个回答有 $T_i$ 个有效 token，则每个问题的损失可写成
-
 $$
 \mathcal L_{\rm GRPO}=
 \frac1G\sum_{i=1}^G\frac1{T_i}\sum_{t=1}^{T_i}
 [\ell_{\rm clip}(i,t)+0.1k_{i,t}]+\mathcal L_{\rm aux}.
 $$
-
 每个回答先在内部取平均，每条回答对总体目标的权重相同。PPO 使用全批有效 token 平均，较长回答会贡献更多位置。比较两者的损失时应同时报告回答长度。
 
 ```bash
@@ -810,7 +762,6 @@ python trainer/train_grpo.py \
 ## 6.6　CISPO 的重要性权重裁剪
 
 MingMind 在同一训练脚本中通过 `--loss-type cispo` 切换策略损失。CISPO 使用与 GRPO 相同的采样组、奖励标准化、参考约束和回答级平均方式。区别在于重要性比率如何参与反向传播。
-
 $$
 w_t=\operatorname{stopgrad}(\min(\rho_t,c)),\qquad
 \ell_{\rm CISPO}(t)=-w_t A_i\log\pi_\theta(a_t\mid s_t).
@@ -1006,3 +957,5 @@ python -m unittest discover -s tests -p "test_web_demo.py"
 <div align="center">
   <a href="#intro">项目特点</a> · <a href="#start">快速开始</a> · <a href="#demo">训练示例</a>
 </div>
+
+> （注：部分内容由豆包 AI 生成）
