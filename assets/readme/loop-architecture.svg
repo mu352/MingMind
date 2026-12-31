@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 494" width="1240" height="494" font-family="Microsoft YaHei" style="font-family: Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title>Loop Transformer 逐层循环与缓存对应关系</title>
+<desc>第六层与第七层先后各执行两次，同一层共用一套权重，每次执行各自保存历史 KV。</desc>
+<rect width="1240" height="494" fill="#f9fbfb" rx="20"/>
+<text x="40" y="52" text-anchor="start" font-size="31" font-weight="700" fill="#192a3c">Loop Transformer</text>
+<text x="1200" y="49" text-anchor="end" font-size="21" font-weight="400" fill="#3b5c71">12 组层权重   /   14 次块计算   /   14 组 KV 缓存</text>
+<path d="M40 77H1200" fill="none" stroke="#d7e2e5" stroke-linecap="round" stroke-width="2"/>
+<rect x="274" y="99" width="276" height="56" rx="10" fill="#d7ede8" stroke="none" stroke-width="1.8"/>
+<text x="412" y="135" text-anchor="middle" font-size="22" font-weight="700" fill="#217568">共享第 6 层参数</text>
+<path d="M412 155v20h-89v29m89 -29h89v29" fill="none" stroke="#217568" stroke-linecap="round" stroke-width="2"/>
+<rect x="630" y="99" width="276" height="56" rx="10" fill="#e1e9f4" stroke="none" stroke-width="1.8"/>
+<text x="768" y="135" text-anchor="middle" font-size="22" font-weight="700" fill="#2c4363">共享第 7 层参数</text>
+<path d="M768 155v20h-89v29m89 -29h89v29" fill="none" stroke="#2c4363" stroke-linecap="round" stroke-width="2"/>
+<rect x="73" y="204" width="144" height="84" rx="10" fill="#e6ecee" stroke="none" stroke-width="1.8"/>
+<text x="145" y="255" text-anchor="middle" font-size="22" font-weight="700" fill="#273e57">第 1–5 层</text>
+<path d="M224 246h20m-6 -6l6 6l-6 6" fill="none" stroke="#536971" stroke-linecap="round" stroke-width="2.3"/>
+<path d="M145 288v31" fill="none" stroke="#b79a6c" stroke-linecap="round" stroke-width="2"/>
+<rect x="73" y="319" width="144" height="54" rx="10" fill="#fff9ea" stroke="#dbbb84" stroke-width="1.8"/>
+<text x="145" y="353" text-anchor="middle" font-size="21" font-weight="700" fill="#774f1e">KV 1–5</text>
+<rect x="251" y="204" width="144" height="84" rx="10" fill="#217568" stroke="none" stroke-width="1.8"/>
+<text x="323" y="239" text-anchor="middle" font-size="22" font-weight="700" fill="white">第 6 层</text>
+<text x="323" y="269" text-anchor="middle" font-size="18" font-weight="400" fill="#f5fffc">迭代 1</text>
+<path d="M402 246h20m-6 -6l6 6l-6 6" fill="none" stroke="#536971" stroke-linecap="round" stroke-width="2.3"/>
+<path d="M323 288v31" fill="none" stroke="#b79a6c" stroke-linecap="round" stroke-width="2"/>
+<rect x="251" y="319" width="144" height="54" rx="10" fill="#fff9ea" stroke="#dbbb84" stroke-width="1.8"/>
+<text x="323" y="353" text-anchor="middle" font-size="21" font-weight="700" fill="#774f1e">KV 6.1</text>
+<rect x="429" y="204" width="144" height="84" rx="10" fill="#217568" stroke="none" stroke-width="1.8"/>
+<text x="501" y="239" text-anchor="middle" font-size="22" font-weight="700" fill="white">第 6 层</text>
+<text x="501" y="269" text-anchor="middle" font-size="18" font-weight="400" fill="#f5fffc">迭代 2</text>
+<path d="M580 246h20m-6 -6l6 6l-6 6" fill="none" stroke="#536971" stroke-linecap="round" stroke-width="2.3"/>
+<path d="M501 288v31" fill="none" stroke="#b79a6c" stroke-linecap="round" stroke-width="2"/>
+<rect x="429" y="319" width="144" height="54" rx="10" fill="#fff9ea" stroke="#dbbb84" stroke-width="1.8"/>
+<text x="501" y="353" text-anchor="middle" font-size="21" font-weight="700" fill="#774f1e">KV 6.2</text>
+<rect x="607" y="204" width="144" height="84" rx="10" fill="#2c4363" stroke="none" stroke-width="1.8"/>
+<text x="679" y="239" text-anchor="middle" font-size="22" font-weight="700" fill="white">第 7 层</text>
+<text x="679" y="269" text-anchor="middle" font-size="18" font-weight="400" fill="#f5fffc">迭代 1</text>
+<path d="M758 246h20m-6 -6l6 6l-6 6" fill="none" stroke="#536971" stroke-linecap="round" stroke-width="2.3"/>
+<path d="M679 288v31" fill="none" stroke="#b79a6c" stroke-linecap="round" stroke-width="2"/>
+<rect x="607" y="319" width="144" height="54" rx="10" fill="#fff9ea" stroke="#dbbb84" stroke-width="1.8"/>
+<text x="679" y="353" text-anchor="middle" font-size="21" font-weight="700" fill="#774f1e">KV 7.1</text>
+<rect x="785" y="204" width="144" height="84" rx="10" fill="#2c4363" stroke="none" stroke-width="1.8"/>
+<text x="857" y="239" text-anchor="middle" font-size="22" font-weight="700" fill="white">第 7 层</text>
+<text x="857" y="269" text-anchor="middle" font-size="18" font-weight="400" fill="#f5fffc">迭代 2</text>
+<path d="M936 246h20m-6 -6l6 6l-6 6" fill="none" stroke="#536971" stroke-linecap="round" stroke-width="2.3"/>
+<path d="M857 288v31" fill="none" stroke="#b79a6c" stroke-linecap="round" stroke-width="2"/>
+<rect x="785" y="319" width="144" height="54" rx="10" fill="#fff9ea" stroke="#dbbb84" stroke-width="1.8"/>
+<text x="857" y="353" text-anchor="middle" font-size="21" font-weight="700" fill="#774f1e">KV 7.2</text>
+<rect x="963" y="204" width="144" height="84" rx="10" fill="#e6ecee" stroke="none" stroke-width="1.8"/>
+<text x="1035" y="255" text-anchor="middle" font-size="22" font-weight="700" fill="#273e57">第 8–12 层</text>
+<path d="M1035 288v31" fill="none" stroke="#b79a6c" stroke-linecap="round" stroke-width="2"/>
+<rect x="963" y="319" width="144" height="54" rx="10" fill="#fff9ea" stroke="#dbbb84" stroke-width="1.8"/>
+<text x="1035" y="353" text-anchor="middle" font-size="21" font-weight="700" fill="#774f1e">KV 8–12</text>
+<path d="M40 402H1200" fill="none" stroke="#d7e2e5" stroke-linecap="round" stroke-width="2"/>
+<text x="620" y="454" text-anchor="middle" font-size="22" font-weight="400" fill="#354f66">同一 token 的位置编号保持不变，每次迭代只读取对应步骤的历史键值。</text>
+</svg>
