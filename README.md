@@ -311,11 +311,10 @@ $$
 [`MingMindModel`](./model/model_mingmind.py) 将输入 ID 映射为 $B\times T\times d$ 的隐状态，其中 $B$ 是批大小，$d$ 是隐藏维度。每层先计算注意力，再计算前馈网络。记第 $\ell$ 层完整变换为 $F_\ell$，它包含两条残差连接。
 
 $$
-u = h + \operatorname{Attention}_\ell(\operatorname{RMSNorm}_1(h))
-$$
-
-$$
-F_\ell(h) = u + \operatorname{FFN}_\ell(\operatorname{RMSNorm}_2(u))
+\begin{aligned}
+u &= h+\operatorname{Attention}_\ell(\operatorname{RMSNorm}_1(h)),\\
+F_\ell(h)&=u+\operatorname{FFN}_\ell(\operatorname{RMSNorm}_2(u)).
+\end{aligned}
 $$
 
 每个子层在输入端进行 RMSNorm。对末维为 $d$ 的向量 $v$，归一化使用其均方根缩放各分量，再乘以可学习的向量 $g$。
@@ -476,10 +475,10 @@ python inference.py --prompt "甲比乙高，乙比丙高。丙比甲高吗？" 
 
 | 标记 | ID | 用途 |
 | --- | ---: | --- |
-| `<&#124;endoftext&#124;>` | 0 | 文档结束标记 |
-| `<&#124;im_start&#124;>` | 1 | BOS，消息开始 |
-| `<&#124;im_end&#124;>` | 2 | EOS，消息结束 |
-| `<&#124;pad&#124;>` | 3 | 补齐序列，训练时忽略 |
+| `<\|endoftext\|>` | 0 | 文档结束标记 |
+| `<\|im_start\|>` | 1 | BOS，消息开始 |
+| `<\|im_end\|>` | 2 | EOS，消息结束 |
+| `<\|pad\|>` | 3 | 补齐序列，训练时忽略 |
 
 ```bash
 python trainer/train_tokenizer.py --data-path Dataset/datasets/mingmind/pre_mingmind_datasets.jsonl --output-dir model/tokenizer_experiment --sample-mb 256 --vocab-size 7450
@@ -767,7 +766,7 @@ $$
 
 项目按有效回答 token 平均 $\ell_{\rm clip}+0.5\ell_V+0.02k_t$，再计入 Actor 与 Critic 的 MoE 辅助损失。两者峰值学习率分别为 $3\times10^{-7}$ 和 $5\times10^{-7}$。同一批样本默认打乱后更新两轮。
 
-训练另行监控 $\frac12\operatorname{mean}[(\log\rho_t)^2]$，它比较当前策略和本批旧策略。当该近似量超过默认阈值 0.25 时，脚本丢弃当前累积组梯度并结束这批样本的后续更新。日志中的 `reference_kl` 衡量相对初始模型的偏移，`approx_kl` 用于判断单批更新是否过大。
+训练另行监控 $\tfrac12\operatorname{mean}[(\log\rho_t)^2]$，它比较当前策略和本批旧策略。当该近似量超过默认阈值 0.25 时，脚本丢弃当前累积组梯度并结束这批样本的后续更新。日志中的 `reference_kl` 衡量相对初始模型的偏移，`approx_kl` 用于判断单批更新是否过大。
 
 ```bash
 python trainer/train_ppo.py \
@@ -1007,7 +1006,3 @@ python -m unittest discover -s tests -p "test_web_demo.py"
 <div align="center">
   <a href="#intro">项目特点</a> · <a href="#start">快速开始</a> · <a href="#demo">训练示例</a>
 </div>
-
-> （注：部分内容由豆包 AI 生成）
-
-> （注：部分内容由豆包 AI 生成）
