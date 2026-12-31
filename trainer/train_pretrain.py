@@ -1,9 +1,3 @@
-"""MingMind 预训练，按 MiniMind 示例的顺序组织，便于逐段阅读。
-
-单卡：python trainer/train_pretrain.py
-四卡：torchrun --standalone --nproc_per_node=4 trainer/train_pretrain.py
-"""
-
 import os
 import sys
 from pathlib import Path

@@ -1,8 +1,3 @@
-"""MingMind 的基础组件，参考 model_minimind.py，全部只依赖 PyTorch。
-
-KV Cache 采用 [batch, cached_tokens, kv_heads, head_dim]，保存 RoPE 后的 K。
-"""
-
 import math
 
 import torch

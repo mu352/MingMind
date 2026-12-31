@@ -1,15 +1,3 @@
-"""将独立组件组装为 MingMind Decoder-only 模型，只依赖 PyTorch。
-
-使用示例（在项目根目录运行）：
-    from model.model_mingmind import MingMindConfig, MingMindForCausalLM
-    model = MingMindForCausalLM(MingMindConfig())
-    output = model(input_ids, attention_mask=mask, labels=labels)
-    (output.loss + output.aux_loss).backward()
-
-labels 与 input_ids 对齐，padding 位置设为 -100；本文件内部执行 next-token 移位。
-使用 nn.Module，不提供 Hugging Face PreTrainedModel/GenerationMixin 接口。
-"""
-
 from dataclasses import dataclass
 from typing import Optional
 
